@@ -1,1 +1,44 @@
+name: Dashboard rendern
 
+on:
+  schedule:
+    - cron: "*/30 5-18 * * 1-5"   # alle 30 Min, Mo-Fr, 05-18 Uhr UTC (= 06/07-19/20 Uhr Berlin)
+  workflow_dispatch: {}            # manuell startbar
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node render.js
+        env:
+          ICS_URL: ${{ secrets.ICS_URL }}
+          CITY: ${{ vars.CITY }}
+          LAT: ${{ vars.LAT }}
+          LON: ${{ vars.LON }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
