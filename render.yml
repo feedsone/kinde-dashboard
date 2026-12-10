@@ -2,8 +2,10 @@ name: Dashboard rendern
 
 on:
   schedule:
-    - cron: "*/30 5-18 * * 1-5"   # alle 30 Min, Mo-Fr, 05-18 Uhr UTC (= 06/07-19/20 Uhr Berlin)
-  workflow_dispatch: {}            # manuell startbar
+    - cron: "7,27,47 4-20 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch: {}
 
 permissions:
   contents: read
