@@ -21,7 +21,12 @@ const CITY = process.env.CITY || 'Hennef';
 // Kindle-Bildschirm ist 1072x1448 (Hochformat). Wird das Gerät im Querformat aufgestellt,
 // wird das Bild um 90° gedreht gespeichert. ROTATE=0 für unrotiert, 90 oder 270.
 const ROTATE = Number(process.env.ROTATE ?? 90);
-const OUT = process.env.OUT || 'public/dashboard.png';
+// Geheimer Ordnername (GitHub-Secret DASH_PATH), damit die Bild-Adresse nicht erratbar ist.
+const DASH_PATH = process.env.DASH_PATH || '';
+if (DASH_PATH && !/^[A-Za-z0-9_-]{16,}$/.test(DASH_PATH)) {
+  throw new Error('DASH_PATH muss mind. 16 Zeichen lang sein (nur Buchstaben, Zahlen, - und _)');
+}
+const OUT = process.env.OUT || (DASH_PATH ? `public/${DASH_PATH}/dashboard.png` : 'public/dashboard.png');
 
 const W = 1448, H = 1072;
 const DAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
