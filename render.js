@@ -60,7 +60,10 @@ async function loadEvents(now) {
 function demoEvents(from) {
   const t = (d, h, m = 0) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + d, h, m);
   return [
-    { start: t(0, 0), end: t(1, 0), title: 'Betriebsausflug Team Redaktion', allDay: true },
+    { start: t(0, 0), end: t(9, 0), title: 'Franzi Urlaub (9 Tage insgesamt)', allDay: true },
+    { start: t(0, 0), end: t(1, 0), title: 'Kita Notbetrieb', allDay: true },
+    { start: t(0, 0), end: t(1, 0), title: 'Adventskalender: Plätzchen backen', allDay: true },
+    { start: t(1, 0), end: t(2, 0), title: 'Fabian Büro', allDay: true },
     { start: t(0, 9), end: t(0, 9, 30), title: 'Daily Stand-up', allDay: false },
     { start: t(0, 11), end: t(0, 12), title: 'Redaktionskonferenz', allDay: false },
     { start: t(0, 14), end: t(0, 15, 30), title: 'Newsletter-Planung Q1 mit Marketing', allDay: false },
@@ -187,15 +190,19 @@ function draw(now, events, weather, warn) {
   const LEFT_W = 520;
   const PAD = 44;
 
-  // Kopf: Wochentag + Datum
-  ctx.fillStyle = BLACK; ctx.font = '76px DVB';
-  ctx.fillText(DAYS[now.getDay()], PAD, 100);
+  // Kopf: Wochentag (Schrift schrumpft, bis er in die Spalte passt) + Datum
+  const dayName = DAYS[now.getDay()];
+  let fs = 76;
+  ctx.font = `${fs}px DVB`;
+  while (ctx.measureText(dayName).width > LEFT_W - PAD - 36 && fs > 40) { fs -= 2; ctx.font = `${fs}px DVB`; }
+  ctx.fillStyle = BLACK;
+  ctx.fillText(dayName, PAD, 100);
   ctx.font = '40px DV'; ctx.fillStyle = DARK;
   ctx.fillText(`${now.getDate()}. ${MONTHS[now.getMonth()]} ${now.getFullYear()}`, PAD, 156);
 
   ctx.fillStyle = BLACK; ctx.fillRect(LEFT_W, 40, 3, H - 80);
 
-  // Wetter links: aktuell + Tagesverlauf heute / morgen
+  // Wetter links
   ctx.fillStyle = MID; ctx.font = '26px DV';
   ctx.fillText(`${CITY.toUpperCase()}  ·  jetzt ${weather.now.temp}°, ${WMO(weather.now.code)[0]}`, PAD, 220);
 
@@ -211,11 +218,11 @@ function draw(now, events, weather, warn) {
       ctx.fillText(p.label, PAD, ry);
       ctx.fillStyle = MID; ctx.font = '22px DV';
       ctx.fillText(`${p.h} Uhr`, PAD, ry + 28);
-      icon(ctx, WMO(p.code)[1], PAD + 205, ry - 6, 84);
+      icon(ctx, WMO(p.code)[1], PAD + 232, ry - 6, 72);
       ctx.textAlign = 'right';
-      ctx.fillStyle = BLACK; ctx.font = '46px DVB';
-      ctx.fillText(`${p.temp}°`, PAD + 355, ry + 6);
-      ctx.fillStyle = MID; ctx.font = '26px DV';
+      ctx.fillStyle = BLACK; ctx.font = '42px DVB';
+      ctx.fillText(`${p.temp}°`, PAD + 345, ry + 6);
+      ctx.fillStyle = MID; ctx.font = '23px DV';
       ctx.fillText(`${p.rain} %`, LEFT_W - PAD, ry + 6);
       ctx.textAlign = 'left';
     });
@@ -226,58 +233,67 @@ function draw(now, events, weather, warn) {
   const days = [startOfDay(now), addDays(startOfDay(now), 1)];
   const list = days.map((ds) => {
     const de = addDays(ds, 1);
-    return events.filter((e) => e.start < de && e.end > ds);
+    return events
+      .filter((e) => e.start < de && e.end > ds)
+      .sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
   });
-  const lastDay = (e) => addDays(startOfDay(e.end), -1);
-  const label = (e) => {
-    let t = e.title;
+  const cleanTitle = (e) => {
+    let t = e.title.replace(/\s*\(\d+\s*Tage?\s*insgesamt\)/i, '');
     if (e.allDay && e.end - e.start > 36 * 3600 * 1000) {
-      const l = lastDay(e);
+      const l = addDays(startOfDay(e.end), -1);
       t += ` (bis ${DAYS_SHORT[l.getDay()]} ${l.getDate()}.${l.getMonth() + 1}.)`;
     }
     return t;
   };
 
-  let y = 100;
-  const drawBlock = (di, title, font, rowH, maxRows) => {
-    ctx.fillStyle = BLACK; ctx.font = `${di === 0 ? 44 : 38}px DVB`;
-    ctx.fillText(title, X0, y);
-    y += 24;
-    ctx.font = `${font}px DVB`;
-    const tw = ctx.measureText('ganztägig').width + 28;
-    const l = list[di];
-    if (!l.length) {
-      y += rowH;
-      ctx.fillStyle = MID; ctx.font = `${font}px DV`;
+  // Ein Tagesblock: ganztägige Termine kompakt, dann Termine mit Uhrzeit
+  const drawBlock = (di, title, y0, yLimit, big) => {
+    ctx.fillStyle = BLACK; ctx.font = `${big ? 44 : 38}px DVB`;
+    ctx.fillText(title, X0, y0);
+    let y = y0 + 14;
+    const items = list[di];
+    const sizeAllDay = big ? { f: 32, h: 50 } : { f: 28, h: 44 };
+    const sizeTimed = big ? { f: 38, h: 66 } : { f: 32, h: 54 };
+    ctx.font = `${sizeTimed.f}px DVB`;
+    const tw = ctx.measureText('00:00').width + 34;
+    if (!items.length) {
+      y += sizeTimed.h;
+      ctx.fillStyle = MID; ctx.font = `${sizeTimed.f}px DV`;
       ctx.fillText('Keine Termine', X0, y);
-      y += 12;
-      return;
+      return y;
     }
-    const shown = l.length > maxRows ? maxRows - 1 : l.length;
-    l.slice(0, shown).forEach((e) => {
-      y += rowH;
+    for (let i = 0; i < items.length; i++) {
+      const e = items[i];
+      const sz = e.allDay ? sizeAllDay : sizeTimed;
+      const reserve = i < items.length - 1 ? 44 : 0;
+      if (y + sz.h > yLimit - reserve) {
+        ctx.fillStyle = MID; ctx.font = '26px DV';
+        y += 44;
+        ctx.fillText(`+ ${items.length - i} weitere`, X0, y);
+        return y;
+      }
+      y += sz.h;
       const past = !e.allDay && di === 0 && e.end < now;
       ctx.fillStyle = past ? MID : BLACK;
-      ctx.font = `${font}px DVB`;
-      ctx.fillText(e.allDay ? 'ganztägig' : hm(e.start), X0, y);
-      ctx.font = `${font}px DV`;
-      ctx.fillText(ellipsize(ctx, label(e), XR - X0 - tw), X0 + tw, y);
-    });
-    if (l.length > shown) {
-      y += rowH;
-      ctx.fillStyle = MID; ctx.font = `${font - 6}px DV`;
-      ctx.fillText(`+ ${l.length - shown} weitere`, X0, y);
+      if (e.allDay) {
+        ctx.font = `${sz.f}px DV`;
+        ctx.fillText('•', X0 + 6, y);
+        ctx.fillText(ellipsize(ctx, cleanTitle(e), XR - X0 - 44), X0 + 38, y);
+      } else {
+        ctx.font = `${sz.f}px DVB`;
+        ctx.fillText(hm(e.start), X0, y);
+        ctx.font = `${sz.f}px DV`;
+        ctx.fillText(ellipsize(ctx, cleanTitle(e), XR - X0 - tw), X0 + tw, y);
+      }
     }
-    y += 12;
+    return y;
   };
 
-  drawBlock(0, 'Heute', 38, 68, 7);
-  y += 30;
-  ctx.fillStyle = LIGHT; ctx.fillRect(X0, y - 18, XR - X0, 2);
-  y += 36;
+  const endToday = drawBlock(0, 'Heute', 100, 680, true);
+  const sepY = Math.min(endToday + 40, 700);
+  ctx.fillStyle = LIGHT; ctx.fillRect(X0, sepY, XR - X0, 2);
   const tm = days[1];
-  const maxRows = Math.max(2, Math.floor((H - 70 - y - 30) / 58));
-  drawBlock(1, `Morgen, ${DAYS_SHORT[tm.getDay()]} ${tm.getDate()}.${tm.getMonth() + 1}.`, 34, 58, maxRows);
+  drawBlock(1, `Morgen, ${DAYS_SHORT[tm.getDay()]} ${tm.getDate()}.${tm.getMonth() + 1}.`, sepY + 56, H - 50, false);
 
   ctx.fillStyle = MID; ctx.font = '20px DV'; ctx.textAlign = 'right';
   ctx.fillText(`Stand ${hm(now)}${warn ? ' · ' + warn : ''}`, XR, H - 20);
@@ -286,7 +302,7 @@ function draw(now, events, weather, warn) {
 }
 
 // ---------- Main ----------
-const now = new Date();
+const now = process.env.NOW ? new Date(process.env.NOW) : new Date();
 let events = [], weather, warn = '';
 try { events = await loadEvents(now); } catch (e) { console.error('Kalender:', e.message); if (!demo) warn = 'Kalender nicht erreichbar'; }
 try { weather = await loadWeather(); } catch (e) { console.error('Wetter:', e.message); warn = (warn ? warn + ', ' : '') + 'Wetter nicht erreichbar'; weather = emptyWeather(); }
