@@ -30,6 +30,7 @@ jobs:
           CITY: ${{ vars.CITY }}
           LAT: ${{ vars.LAT }}
           LON: ${{ vars.LON }}
+          DASH_PATH: ${{ secrets.DASH_PATH }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
