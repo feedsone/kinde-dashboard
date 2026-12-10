@@ -15,9 +15,9 @@ GlobalFonts.registerFromPath(path.join(fontDir, 'DejaVuSansCondensed.ttf'), 'DVC
 
 const demo = process.argv.includes('--demo');
 const ICS_URL = process.env.ICS_URL;
-const LAT = process.env.LAT || '50.7374'; // Standard: Bonn
-const LON = process.env.LON || '7.0982';
-const CITY = process.env.CITY || 'Bonn';
+const LAT = process.env.LAT || '50.7757'; // Standard: Hennef (Sieg), 53721
+const LON = process.env.LON || '7.2833';
+const CITY = process.env.CITY || 'Hennef';
 // Kindle-Bildschirm ist 1072x1448 (Hochformat). Wird das Gerät im Querformat aufgestellt,
 // wird das Bild um 90° gedreht gespeichert. ROTATE=0 für unrotiert, 90 oder 270.
 const ROTATE = Number(process.env.ROTATE ?? 90);
@@ -37,7 +37,7 @@ const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 
 // ---------- Daten ----------
 async function loadEvents(now) {
   const from = startOfDay(now);
-  const to = addDays(from, 7);
+  const to = addDays(from, 2);
   if (demo) return demoEvents(from);
   if (!ICS_URL) throw new Error('ICS_URL fehlt (Secret nicht gesetzt?)');
   const data = await ical.async.fromURL(ICS_URL);
@@ -87,32 +87,39 @@ const WMO = (c) => {
   return ['–', 'cloud'];
 };
 
+const PARTS = [['Morgens', 8], ['Mittags', 13], ['Abends', 19]];
+const emptyWeather = () => ({
+  now: { temp: 0, code: -1 },
+  days: [0, 1].map(() => PARTS.map(([label, h]) => ({ label, h, temp: 0, code: -1, rain: 0 }))),
+});
+
 async function loadWeather() {
   if (demo) {
+    const mk = (arr) => PARTS.map(([label, h], i) => ({ label, h, temp: arr[i][0], code: arr[i][1], rain: arr[i][2] }));
     return {
       now: { temp: 4, code: 3 },
-      days: [
-        { code: 3, max: 6, min: 1, rain: 20 },
-        { code: 61, max: 7, min: 3, rain: 80 },
-        { code: 71, max: 2, min: -2, rain: 60 },
-        { code: 0, max: 3, min: -3, rain: 0 },
-      ],
+      days: [mk([[2, 3, 10], [5, 61, 70], [3, 80, 40]]), mk([[1, 71, 60], [4, 0, 0], [0, 0, 0]])],
     };
   }
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}` +
-    `&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
-    `&timezone=${encodeURIComponent(process.env.TZ)}&forecast_days=4`;
+    `&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability` +
+    `&timezone=${encodeURIComponent(process.env.TZ)}&forecast_days=2`;
   const r = await fetch(url);
   if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
   const j = await r.json();
+  const at = (dayOffset, h) => {
+    const d = addDays(startOfDay(new Date()), dayOffset);
+    const i = j.hourly.time.indexOf(`${dayKey(d)}T${pad(h)}:00`);
+    if (i < 0) return { temp: 0, code: -1, rain: 0 };
+    return {
+      temp: Math.round(j.hourly.temperature_2m[i]),
+      code: j.hourly.weather_code[i],
+      rain: j.hourly.precipitation_probability[i] ?? 0,
+    };
+  };
   return {
     now: { temp: Math.round(j.current.temperature_2m), code: j.current.weather_code },
-    days: j.daily.time.map((_, i) => ({
-      code: j.daily.weather_code[i],
-      max: Math.round(j.daily.temperature_2m_max[i]),
-      min: Math.round(j.daily.temperature_2m_min[i]),
-      rain: j.daily.precipitation_probability_max[i] ?? 0,
-    })),
+    days: [0, 1].map((d) => PARTS.map(([label, h]) => ({ label, h, ...at(d, h) }))),
   };
 }
 
@@ -177,117 +184,101 @@ function draw(now, events, weather, warn) {
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'alphabetic';
 
-  const LEFT_W = 470;
+  const LEFT_W = 520;
   const PAD = 44;
 
-  // Header
-  ctx.fillStyle = BLACK;
-  ctx.font = '76px DVB';
+  // Kopf: Wochentag + Datum
+  ctx.fillStyle = BLACK; ctx.font = '76px DVB';
   ctx.fillText(DAYS[now.getDay()], PAD, 100);
-  ctx.font = '40px DV';
-  ctx.fillStyle = DARK;
+  ctx.font = '40px DV'; ctx.fillStyle = DARK;
   ctx.fillText(`${now.getDate()}. ${MONTHS[now.getMonth()]} ${now.getFullYear()}`, PAD, 156);
 
-  // Trennlinie
-  ctx.fillStyle = BLACK;
-  ctx.fillRect(LEFT_W, 40, 3, H - 80);
+  ctx.fillStyle = BLACK; ctx.fillRect(LEFT_W, 40, 3, H - 80);
 
-  // Wetter links
-  const wy = 230;
+  // Wetter links: aktuell + Tagesverlauf heute / morgen
   ctx.fillStyle = MID; ctx.font = '26px DV';
-  ctx.fillText(CITY.toUpperCase(), PAD, wy);
-  const [nowLabel, nowIcon] = WMO(weather.now.code);
-  icon(ctx, nowIcon, PAD + 100, wy + 120, 220);
-  ctx.fillStyle = BLACK; ctx.font = '120px DVB';
-  ctx.fillText(`${weather.now.temp}°`, PAD + 220, wy + 160);
-  ctx.font = '36px DV'; ctx.fillStyle = DARK;
-  ctx.fillText(nowLabel, PAD + 6, wy + 270);
+  ctx.fillText(`${CITY.toUpperCase()}  ·  jetzt ${weather.now.temp}°, ${WMO(weather.now.code)[0]}`, PAD, 220);
 
-  // Vorhersage
-  let fy = wy + 340;
-  ctx.fillStyle = LIGHT; ctx.fillRect(PAD, fy - 30, LEFT_W - 2 * PAD, 2);
-  weather.days.slice(1).forEach((d, i) => {
-    const date = addDays(startOfDay(now), i + 1);
-    const y = fy + i * 150;
-    ctx.fillStyle = BLACK; ctx.font = '34px DVB';
-    ctx.fillText(i === 0 ? 'Morgen' : DAYS_SHORT[date.getDay()] + ', ' + date.getDate() + '.' + (date.getMonth() + 1) + '.', PAD, y + 40);
-    ctx.font = '26px DV'; ctx.fillStyle = MID;
-    ctx.fillText(`Regen ${d.rain} %`, PAD, y + 82);
-    icon(ctx, WMO(d.code)[1], PAD + 245, y + 50, 100);
-    ctx.fillStyle = BLACK; ctx.font = '38px DVB';
-    ctx.textAlign = 'right';
-    ctx.fillText(`${d.max}°`, LEFT_W - PAD, y + 42);
-    ctx.fillStyle = MID; ctx.font = '30px DV';
-    ctx.fillText(`${d.min}°`, LEFT_W - PAD, y + 82);
-    ctx.textAlign = 'left';
-    if (i < 2) { ctx.fillStyle = LIGHT; ctx.fillRect(PAD, y + 112, LEFT_W - 2 * PAD, 2); }
+  const blockTop = [290, 640];
+  ['Heute', 'Morgen'].forEach((title, di) => {
+    const top = blockTop[di];
+    ctx.fillStyle = BLACK; ctx.font = '36px DVB';
+    ctx.fillText(title, PAD, top);
+    ctx.fillStyle = LIGHT; ctx.fillRect(PAD, top + 14, LEFT_W - 2 * PAD, 2);
+    weather.days[di].forEach((p, i) => {
+      const ry = top + 74 + i * 92;
+      ctx.fillStyle = BLACK; ctx.font = '30px DVB';
+      ctx.fillText(p.label, PAD, ry);
+      ctx.fillStyle = MID; ctx.font = '22px DV';
+      ctx.fillText(`${p.h} Uhr`, PAD, ry + 28);
+      icon(ctx, WMO(p.code)[1], PAD + 205, ry - 6, 84);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = BLACK; ctx.font = '46px DVB';
+      ctx.fillText(`${p.temp}°`, PAD + 355, ry + 6);
+      ctx.fillStyle = MID; ctx.font = '26px DV';
+      ctx.fillText(`${p.rain} %`, LEFT_W - PAD, ry + 6);
+      ctx.textAlign = 'left';
+    });
   });
 
-  // Kalender rechts
-  const X0 = LEFT_W + 50;
-  const XR = W - PAD;
-  let y = 100;
-  const byDay = new Map();
-  for (let i = 0; i < 7; i++) byDay.set(dayKey(addDays(startOfDay(now), i)), []);
-  for (const e of events) {
-    // Mehrtägige Termine auf jeden Tag legen
-    for (let i = 0; i < 7; i++) {
-      const ds = addDays(startOfDay(now), i), de = addDays(ds, 1);
-      if (e.start < de && e.end > ds && !(e.end.getTime() === ds.getTime())) byDay.get(dayKey(ds)).push(e);
+  // Kalender rechts: heute + morgen
+  const X0 = LEFT_W + 50, XR = W - PAD;
+  const days = [startOfDay(now), addDays(startOfDay(now), 1)];
+  const list = days.map((ds) => {
+    const de = addDays(ds, 1);
+    return events.filter((e) => e.start < de && e.end > ds);
+  });
+  const lastDay = (e) => addDays(startOfDay(e.end), -1);
+  const label = (e) => {
+    let t = e.title;
+    if (e.allDay && e.end - e.start > 36 * 3600 * 1000) {
+      const l = lastDay(e);
+      t += ` (bis ${DAYS_SHORT[l.getDay()]} ${l.getDate()}.${l.getMonth() + 1}.)`;
     }
-  }
-
-  ctx.fillStyle = BLACK; ctx.font = '40px DVB';
-  ctx.fillText('Heute', X0, y);
-  y += 20;
-  const rowH = 62;
-  const todayList = byDay.get(dayKey(now));
-  const drawEvent = (e, big, day) => {
-    const f = big ? 36 : 28;
-    ctx.font = `${f}px DV`;
-    const past = !e.allDay && e.end < now && dayKey(day) === dayKey(now);
-    ctx.fillStyle = past ? MID : BLACK;
-    const time = e.allDay ? 'ganztägig' : hm(e.start);
-    ctx.font = `${f}px DVB`;
-    const tw = ctx.measureText('ganztägig').width + 28;
-    ctx.fillText(e.allDay ? 'ganztägig' : time, X0, y);
-    ctx.font = `${f}px DV`;
-    ctx.fillText(ellipsize(ctx, e.title, XR - X0 - tw), X0 + tw, y);
-    y += big ? rowH : 46;
+    return t;
   };
-  y += 50;
-  const MAX_TODAY = 6;
-  if (todayList.length === 0) {
-    ctx.fillStyle = MID; ctx.font = '34px DV';
-    ctx.fillText('Keine Termine heute', X0, y);
-    y += rowH;
-  } else {
-    todayList.slice(0, MAX_TODAY).forEach((e) => drawEvent(e, true, now));
-    if (todayList.length > MAX_TODAY) {
-      ctx.fillStyle = MID; ctx.font = '28px DV';
-      ctx.fillText(`+ ${todayList.length - MAX_TODAY} weitere`, X0, y);
-      y += 46;
-    }
-  }
 
-  // Folgetage
-  y += 14;
-  for (let i = 1; i < 7 && y < H - 120; i++) {
-    const d = addDays(startOfDay(now), i);
-    const list = byDay.get(dayKey(d));
-    if (!list.length) continue;
-    ctx.fillStyle = LIGHT; ctx.fillRect(X0, y - 30, XR - X0, 2);
-    ctx.fillStyle = BLACK; ctx.font = '30px DVB';
-    ctx.fillText(`${i === 1 ? 'Morgen' : DAYS_SHORT[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}.`, X0, y + 20);
-    y += 64;
-    for (const e of list.slice(0, 3)) {
-      if (y > H - 50) break;
-      drawEvent(e, false, d);
-    }
+  let y = 100;
+  const drawBlock = (di, title, font, rowH, maxRows) => {
+    ctx.fillStyle = BLACK; ctx.font = `${di === 0 ? 44 : 38}px DVB`;
+    ctx.fillText(title, X0, y);
     y += 24;
-  }
+    ctx.font = `${font}px DVB`;
+    const tw = ctx.measureText('ganztägig').width + 28;
+    const l = list[di];
+    if (!l.length) {
+      y += rowH;
+      ctx.fillStyle = MID; ctx.font = `${font}px DV`;
+      ctx.fillText('Keine Termine', X0, y);
+      y += 12;
+      return;
+    }
+    const shown = l.length > maxRows ? maxRows - 1 : l.length;
+    l.slice(0, shown).forEach((e) => {
+      y += rowH;
+      const past = !e.allDay && di === 0 && e.end < now;
+      ctx.fillStyle = past ? MID : BLACK;
+      ctx.font = `${font}px DVB`;
+      ctx.fillText(e.allDay ? 'ganztägig' : hm(e.start), X0, y);
+      ctx.font = `${font}px DV`;
+      ctx.fillText(ellipsize(ctx, label(e), XR - X0 - tw), X0 + tw, y);
+    });
+    if (l.length > shown) {
+      y += rowH;
+      ctx.fillStyle = MID; ctx.font = `${font - 6}px DV`;
+      ctx.fillText(`+ ${l.length - shown} weitere`, X0, y);
+    }
+    y += 12;
+  };
 
-  // Fußzeile
+  drawBlock(0, 'Heute', 38, 68, 7);
+  y += 30;
+  ctx.fillStyle = LIGHT; ctx.fillRect(X0, y - 18, XR - X0, 2);
+  y += 36;
+  const tm = days[1];
+  const maxRows = Math.max(2, Math.floor((H - 70 - y - 30) / 58));
+  drawBlock(1, `Morgen, ${DAYS_SHORT[tm.getDay()]} ${tm.getDate()}.${tm.getMonth() + 1}.`, 34, 58, maxRows);
+
   ctx.fillStyle = MID; ctx.font = '20px DV'; ctx.textAlign = 'right';
   ctx.fillText(`Stand ${hm(now)}${warn ? ' · ' + warn : ''}`, XR, H - 20);
   ctx.textAlign = 'left';
@@ -298,7 +289,7 @@ function draw(now, events, weather, warn) {
 const now = new Date();
 let events = [], weather, warn = '';
 try { events = await loadEvents(now); } catch (e) { console.error('Kalender:', e.message); if (!demo) warn = 'Kalender nicht erreichbar'; }
-try { weather = await loadWeather(); } catch (e) { console.error('Wetter:', e.message); warn = (warn ? warn + ', ' : '') + 'Wetter nicht erreichbar'; weather = { now: { temp: 0, code: -1 }, days: Array(4).fill({ code: -1, max: 0, min: 0, rain: 0 }) }; }
+try { weather = await loadWeather(); } catch (e) { console.error('Wetter:', e.message); warn = (warn ? warn + ', ' : '') + 'Wetter nicht erreichbar'; weather = emptyWeather(); }
 if (!demo && warn.includes('Kalender') && !events.length && !weather) process.exit(1);
 
 let canvas = draw(now, events, weather, warn);
