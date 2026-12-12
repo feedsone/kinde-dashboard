@@ -207,33 +207,48 @@ function draw(now, events, weather, warn) {
 
   ctx.fillStyle = BLACK; ctx.fillRect(LEFT_W, 40, 3, H - 80);
 
-  // Wetter links
-  ctx.fillStyle = MID; ctx.font = '26px DV';
-  ctx.fillText(`${CITY.toUpperCase()}  ·  jetzt ${weather.now.temp}°, ${WMO(weather.now.code)[0]}`, PAD, 220);
+  // ---- Wetter links: heute groß, morgen klein ----
+  const RIGHT = LEFT_W - PAD;
 
-  const blockTop = [290, 640];
-  ['Heute', 'Morgen'].forEach((title, di) => {
-    const top = blockTop[di];
-    ctx.fillStyle = BLACK; ctx.font = '36px DVB';
-    ctx.fillText(title, PAD, top);
-    ctx.fillStyle = LIGHT; ctx.fillRect(PAD, top + 14, LEFT_W - 2 * PAD, 2);
-    weather.days[di].forEach((p, i) => {
-      const ry = top + 74 + i * 92;
-      ctx.fillStyle = BLACK; ctx.font = '30px DVB';
-      ctx.fillText(p.label, PAD, ry);
-      ctx.fillStyle = MID; ctx.font = '22px DV';
-      ctx.fillText(`${p.h} Uhr`, PAD, ry + 28);
-      icon(ctx, WMO(p.code)[1], PAD + 232, ry - 6, 72);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = BLACK; ctx.font = '42px DVB';
-      ctx.fillText(`${p.temp}°`, PAD + 345, ry + 6);
-      ctx.fillStyle = MID; ctx.font = '23px DV';
-      ctx.fillText(`${p.rain} %`, LEFT_W - PAD, ry + 6);
-      ctx.textAlign = 'left';
-    });
+  // Heute
+  let top = 244;
+  ctx.fillStyle = BLACK; ctx.font = '40px DVB';
+  ctx.fillText('Heute', PAD, top);
+  ctx.fillStyle = LIGHT; ctx.fillRect(PAD, top + 16, LEFT_W - 2 * PAD, 2);
+  weather.days[0].forEach((p, i) => {
+    const ry = top + 96 + i * 122;
+    ctx.fillStyle = BLACK; ctx.font = '34px DVB';
+    ctx.fillText(p.label, PAD, ry);
+    ctx.fillStyle = MID; ctx.font = '24px DV';
+    ctx.fillText(`${p.h} Uhr`, PAD, ry + 34);
+    icon(ctx, WMO(p.code)[1], PAD + 250, ry - 8, 104);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = BLACK; ctx.font = '58px DVB';
+    ctx.fillText(`${p.temp}°`, RIGHT, ry + 6);
+    ctx.fillStyle = MID; ctx.font = '26px DV';
+    ctx.fillText(`${p.rain} %`, RIGHT, ry + 42);
+    ctx.textAlign = 'left';
   });
 
-  // Kalender rechts: heute + morgen
+  // Morgen
+  top = 722;
+  ctx.fillStyle = BLACK; ctx.font = '28px DVB';
+  ctx.fillText('Morgen', PAD, top);
+  ctx.fillStyle = LIGHT; ctx.fillRect(PAD, top + 12, LEFT_W - 2 * PAD, 2);
+  weather.days[1].forEach((p, i) => {
+    const ry = top + 64 + i * 72;
+    ctx.fillStyle = BLACK; ctx.font = '23px DVB';
+    ctx.fillText(p.label, PAD, ry);
+    icon(ctx, WMO(p.code)[1], PAD + 190, ry - 8, 56);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = BLACK; ctx.font = '34px DVB';
+    ctx.fillText(`${p.temp}°`, PAD + 345, ry + 2);
+    ctx.fillStyle = MID; ctx.font = '22px DV';
+    ctx.fillText(`${p.rain} %`, RIGHT, ry + 2);
+    ctx.textAlign = 'left';
+  });
+
+  // ---- Kalender rechts: heute groß, morgen klein ----
   const X0 = LEFT_W + 50, XR = W - PAD;
   const days = [startOfDay(now), addDays(startOfDay(now), 1)];
   const list = days.map((ds) => {
@@ -252,24 +267,22 @@ function draw(now, events, weather, warn) {
   };
 
   // Ein Tagesblock: ganztägige Termine kompakt, dann Termine mit Uhrzeit
-  const drawBlock = (di, title, y0, yLimit, big) => {
-    ctx.fillStyle = BLACK; ctx.font = `${big ? 44 : 38}px DVB`;
+  const drawBlock = (di, title, y0, yLimit, s) => {
+    ctx.fillStyle = BLACK; ctx.font = `${s.title}px DVB`;
     ctx.fillText(title, X0, y0);
     let y = y0 + 14;
     const items = list[di];
-    const sizeAllDay = big ? { f: 32, h: 50 } : { f: 28, h: 44 };
-    const sizeTimed = big ? { f: 38, h: 66 } : { f: 32, h: 54 };
-    ctx.font = `${sizeTimed.f}px DVB`;
+    ctx.font = `${s.timed.f}px DVB`;
     const tw = ctx.measureText('00:00').width + 34;
     if (!items.length) {
-      y += sizeTimed.h;
-      ctx.fillStyle = MID; ctx.font = `${sizeTimed.f}px DV`;
+      y += s.timed.h;
+      ctx.fillStyle = MID; ctx.font = `${s.timed.f}px DV`;
       ctx.fillText('Keine Termine', X0, y);
       return y;
     }
     for (let i = 0; i < items.length; i++) {
       const e = items[i];
-      const sz = e.allDay ? sizeAllDay : sizeTimed;
+      const sz = e.allDay ? s.allDay : s.timed;
       const reserve = i < items.length - 1 ? 44 : 0;
       if (y + sz.h > yLimit - reserve) {
         ctx.fillStyle = MID; ctx.font = '26px DV';
@@ -294,11 +307,14 @@ function draw(now, events, weather, warn) {
     return y;
   };
 
-  const endToday = drawBlock(0, 'Heute', 100, 680, true);
-  const sepY = Math.min(endToday + 40, 700);
+  const todaySizes = { title: 52, allDay: { f: 36, h: 56 }, timed: { f: 44, h: 76 } };
+  const tomorrowSizes = { title: 32, allDay: { f: 25, h: 40 }, timed: { f: 29, h: 46 } };
+
+  const endToday = drawBlock(0, 'Heute', 106, 770, todaySizes);
+  const sepY = Math.min(endToday + 40, 790);
   ctx.fillStyle = LIGHT; ctx.fillRect(X0, sepY, XR - X0, 2);
   const tm = days[1];
-  drawBlock(1, `Morgen, ${DAYS_SHORT[tm.getDay()]} ${tm.getDate()}.${tm.getMonth() + 1}.`, sepY + 56, H - 50, false);
+  drawBlock(1, `Morgen, ${DAYS_SHORT[tm.getDay()]} ${tm.getDate()}.${tm.getMonth() + 1}.`, sepY + 50, H - 50, tomorrowSizes);
 
   ctx.fillStyle = MID; ctx.font = '20px DV'; ctx.textAlign = 'right';
   ctx.fillText(`Stand ${hm(now)}${warn ? ' · ' + warn : ''}`, XR, H - 20);
